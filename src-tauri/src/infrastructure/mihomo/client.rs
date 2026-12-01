@@ -89,10 +89,15 @@ impl MihomoClient {
         }))
     }
 
-    pub async fn reload_config(&self, config_path: &str) -> Result<()> {
+    /// Reload the running configuration from the given YAML content.
+    ///
+    /// The content is sent as `payload` instead of a file `path`: Mihomo rejects `path` values
+    /// outside its home directory ("path is not subpath of home directory or SAFE_PATHS"),
+    /// which breaks when the core is launched by Clash Verge in service mode, whose home
+    /// directory lives under `C:\ProgramData\clash-verge-service\...` and is not writable.
+    pub async fn reload_config(&self, config_content: &str) -> Result<()> {
         let payload = serde_json::json!({
-            "path": config_path,
-            "payload": "",
+            "payload": config_content,
         });
         self.put_json_segments_without_body(
             &["configs"],
@@ -100,6 +105,22 @@ impl MihomoClient {
             &payload,
         )
         .await
+    }
+
+    /// Turn a non-2xx response into an error that carries Mihomo's own message, e.g.
+    /// `{"message":"path is not subpath of home directory or SAFE_PATHS: ..."}`.
+    async fn ensure_success(
+        response: reqwest::Response,
+        path_label: &str,
+    ) -> Result<reqwest::Response> {
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response);
+        }
+        let body = response.text().await.unwrap_or_default();
+        Err(anyhow!(
+            "Mihomo 接口返回异常状态: {path_label} {status} {body}"
+        ))
     }
 
     async fn get_json_segments<T>(&self, segments: &[&str], query: &[(&str, String)]) -> Result<T>
@@ -131,9 +152,8 @@ impl MihomoClient {
         let response = request
             .send()
             .await
-            .with_context(|| format!("请求 Mihomo 接口失败: {path_label}"))?
-            .error_for_status()
-            .with_context(|| format!("Mihomo 接口返回异常状态: {path_label}"))?;
+            .with_context(|| format!("请求 Mihomo 接口失败: {path_label}"))?;
+        let response = Self::ensure_success(response, &path_label).await?;
 
         response
             .json::<T>()
@@ -172,9 +192,8 @@ impl MihomoClient {
         let response = request
             .send()
             .await
-            .with_context(|| format!("请求 Mihomo 接口失败: {path_label}"))?
-            .error_for_status()
-            .with_context(|| format!("Mihomo 接口返回异常状态: {path_label}"))?;
+            .with_context(|| format!("请求 Mihomo 接口失败: {path_label}"))?;
+        let response = Self::ensure_success(response, &path_label).await?;
 
         let _ = response.bytes().await;
         Ok(())

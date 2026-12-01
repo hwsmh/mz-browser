@@ -432,7 +432,10 @@ async fn sync_local_listeners(
             .map_err(|error| format!("写入 Mihomo 配置文件失败: {error}"))?;
     }
 
-    if let Err(error) = client.reload_config(config_path).await {
+    // Reload from the merged content itself. Passing `config_path` makes Mihomo reject the
+    // request with "path is not subpath of home directory or SAFE_PATHS" whenever the core
+    // runs with a different home directory (e.g. Clash Verge service mode).
+    if let Err(error) = client.reload_config(&next).await {
         if next != original {
             let restore_result = tokio::fs::write(config_path, &original).await;
             return match restore_result {
