@@ -1,0 +1,66 @@
+name: build-fork-windows
+
+# Self-contained Windows build for forks of mouzhai163/mz-browser.
+#
+# Unlike release.yml / build-windows.yml it needs no updater signing secrets and no
+# self-hosted fixed WebView2 runtime: it builds a single x64 NSIS installer with the
+# embedded WebView2 bootstrapper and uploads it as a workflow artifact.
+#
+# The updater endpoint is left untouched (it still points at upstream releases), and
+# updates are user-initiated in the app. Do not accept an upstream update before the
+# fix is merged there, or the fixed binary will be replaced.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "fix/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-fork-windows-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      ENV_NAME: production
+      MZ_WEBVIEW_MODE: embedBootstrapper
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Windows installer
+        uses: tauri-apps/tauri-action@v1
+        with:
+          projectPath: .
+          args: --features production --target x86_64-pc-windows-msvc
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: mz-browser-windows-x64-${{ github.sha }}
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: error
