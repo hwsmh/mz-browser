@@ -86,8 +86,21 @@ jobs:
           "TAURI_SIGNING_PRIVATE_KEY=$key" >> $env:GITHUB_ENV
           "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=fork-throwaway" >> $env:GITHUB_ENV
 
+      # The NSIS toolchain download from github.com intermittently arrives corrupted on
+      # hosted runners ("hash mismatch of downloaded file"); observed on ~half of the runs.
+      # Retry the whole build: cargo artifacts stay in src-tauri/target, so retries only
+      # re-run the bundling stage.
       - name: Build Windows installer
-        run: tauri build --features production --target x86_64-pc-windows-msvc
+        shell: pwsh
+        run: |
+          $ok = $false
+          for ($i = 1; $i -le 5; $i++) {
+            Write-Host "Build attempt $i"
+            tauri build --features production --target x86_64-pc-windows-msvc
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            Write-Host "Build failed on attempt $i; retrying..."
+          }
+          if (-not $ok) { exit 1 }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
