@@ -52,11 +52,30 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build Windows installer
-        uses: tauri-apps/tauri-action@v1
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
         with:
-          projectPath: .
-          args: --features production --target x86_64-pc-windows-msvc
+          workspaces: src-tauri -> src-tauri/target
+
+      - name: Resolve Tauri CLI version from Cargo.lock
+        id: tauri
+        shell: pwsh
+        run: |
+          $lock = Get-Content src-tauri/Cargo.lock -Raw
+          $m = [regex]::Match($lock, 'name = "tauri"\r?\nversion = "([^"]+)"')
+          if (-not $m.Success) { throw "tauri crate not found in src-tauri/Cargo.lock" }
+          "version=$($m.Groups[1].Value)" >> $env:GITHUB_OUTPUT
+          Write-Host "tauri crate version: $($m.Groups[1].Value)"
+
+      # tauri-action installs the latest @tauri-apps/cli (2.13.x), whose NSIS templates rely on
+      # RestartManager_* macros that the project's custom installer.nsi (copied from tauri 2.9.x)
+      # does not include, so makensis aborts with "macro named RestartManager_StartSession not
+      # found". Install the CLI version that matches the tauri crate instead.
+      - name: Install Tauri CLI matching the tauri crate
+        run: npm install -g "@tauri-apps/cli@${{ steps.tauri.outputs.version }}"
+
+      - name: Build Windows installer
+        run: tauri build --features production --target x86_64-pc-windows-msvc
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
