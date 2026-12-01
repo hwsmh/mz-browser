@@ -74,6 +74,17 @@ jobs:
       - name: Install Tauri CLI matching the tauri crate
         run: npm install -g "@tauri-apps/cli@${{ steps.tauri.outputs.version }}"
 
+      # tauri.conf.json declares an updater pubkey, so `tauri build` refuses to finish unless it
+      # can sign the bundle (.sig). Upstream keeps the private key in repository Secrets, which a
+      # fork does not have, so sign with a throwaway key generated on the fly. The installer
+      # itself is unaffected; only the unused .sig is signed by this key.
+      - name: Generate throwaway updater signing key
+        shell: pwsh
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP "tauri-signing.key"
+          tauri signer generate --ci -w $key
+          "TAURI_SIGNING_PRIVATE_KEY=$key" >> $env:GITHUB_ENV
+
       - name: Build Windows installer
         run: tauri build --features production --target x86_64-pc-windows-msvc
 
