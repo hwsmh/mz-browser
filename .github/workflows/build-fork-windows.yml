@@ -82,8 +82,9 @@ jobs:
         shell: pwsh
         run: |
           $key = Join-Path $env:RUNNER_TEMP "tauri-signing.key"
-          tauri signer generate --ci -w $key
+          tauri signer generate --ci --password "fork-throwaway" -w $key
           "TAURI_SIGNING_PRIVATE_KEY=$key" >> $env:GITHUB_ENV
+          "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=fork-throwaway" >> $env:GITHUB_ENV
 
       - name: Build Windows installer
         run: tauri build --features production --target x86_64-pc-windows-msvc
